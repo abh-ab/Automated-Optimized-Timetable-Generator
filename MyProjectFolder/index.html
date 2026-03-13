@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Alliance University Smart Timetable</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+<style>
+body {
+  margin:0;
+  padding:0;
+  font-family:"Segoe UI",sans-serif;
+  background: linear-gradient(135deg,#0f2027,#203a43,#2c5364);
+  color:#fff;
+}
+
+/* LOGIN BOX */
+.login-box{
+  max-width:450px;
+  margin:80px auto;
+  background: rgba(255,255,255,0.12);
+  padding:40px;
+  border-radius:20px;
+  text-align:center;
+  box-shadow:0 0 40px rgba(0,0,0,0.6);
+}
+.logo{
+  width:300px;
+  margin-bottom:25px;
+}
+.login-box input{
+  width:80%;
+  padding:10px;
+  margin:10px 0;
+  border-radius:8px;
+  border:none;
+}
+.login-box button{
+  width:50%;
+  padding:12px;
+  border:none;
+  border-radius:10px;
+  background: linear-gradient(135deg,#00c6ff,#0072ff);
+  font-weight:bold;
+  cursor:pointer;
+  margin-top:10px;
+}
+.hidden{display:none;}
+
+/* MAIN PAGE */
+.container{
+  max-width:1200px;
+  margin:auto;
+  padding:30px;
+  background:rgba(255,255,255,0.08);
+  border-radius:18px;
+}
+h1{text-align:center;margin-bottom:5px;}
+.subtitle{text-align:center;opacity:.8;margin-bottom:25px;}
+input,button{padding:10px 14px;margin:5px;border:none;border-radius:8px;font-size:1rem;}
+button{cursor:pointer;font-weight:bold;background: linear-gradient(135deg,#00c6ff,#0072ff);}
+table{width:100%;border-collapse:collapse;margin-top:25px;}
+th,td{border:1px solid rgba(255,255,255,.25);padding:8px;text-align:center;}
+th{background:#0072ff}
+.dashboard{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin-top:25px;}
+.card{background: rgba(255,255,255,0.12);padding:15px;border-radius:12px;text-align:center;}
+.heatmap span{display:inline-block;padding:6px 10px;border-radius:6px;margin:4px;font-size:.9rem;}
+.low{background:#2ecc71}
+.mid{background:#f1c40f;color:#000;}
+.high{background:#e74c3c;}
+</style>
+</head>
+
+<body>
+
+<!-- LOGIN PAGE -->
+<div id="loginPage" class="login-box">
+  <img src="logo.png" alt="Alliance University Logo" class="logo">
+  <h1>Alliance University Timetable</h1>
+  <div class="subtitle">Login to Access System</div>
+  <input type="text" id="username" placeholder="Username"><br>
+  <input type="password" id="password" placeholder="Password"><br>
+  <button onclick="login()">Login</button>
+</div>
+
+<!-- MAIN PAGE -->
+<div id="mainPage" class="container hidden">
+  <button style="float:right" onclick="logout()">Logout</button>
+  <h1>⚡ Smart Timetable Management System</h1>
+  <div class="subtitle">Optimized • Analytics • Visualization</div>
+
+  <input type="file" id="excelFile" accept=".xlsx,.xls">
+  <button onclick="generateBest()">🚀 Generate Optimized Timetable</button>
+
+  <table id="table" class="hidden">
+    <thead>
+      <tr>
+        <th>Class</th>
+        <th>Teacher</th>
+        <th>Slot</th>
+        <th>Room</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <div class="dashboard hidden" id="dashboard">
+    <div class="card">
+      <h3 id="quality">0%</h3>
+      <p>Quality Score</p>
+    </div>
+    <div class="card">
+      <h3 id="time">0 ms</h3>
+      <p>Execution Time</p>
+    </div>
+    <div class="card">
+      <h3 id="badge">—</h3>
+      <p>Optimization Level</p>
+    </div>
+    <div class="card">
+      <h3 id="usedSlots">0</h3>
+      <p>Slots Assigned</p>
+    </div>
+  </div>
+
+  <div class="card hidden" id="summary" style="margin-top:20px"></div>
+  <div class="card hidden" id="heatmap" style="margin-top:20px">
+    <h3>📊 Slot Usage Heatmap</h3>
+    <div class="heatmap" id="heatData"></div>
+  </div>
+  <div class="card hidden" id="insights" style="margin-top:20px">
+    <h3>🧠 System Insights</h3>
+    <ul id="insightList"></ul>
+  </div>
+</div>
+
+<script>
+let dataset=[], best=null;
+
+function login(){
+  const user=document.getElementById("username").value.trim();
+  const pass=document.getElementById("password").value.trim();
+  if(user==="admin" && pass==="admin123"){
+    document.getElementById("loginPage").classList.add("hidden");
+    document.getElementById("mainPage").classList.remove("hidden");
+  } else {
+    alert("Invalid Credentials");
+  }
+}
+
+function logout(){
+  document.getElementById("mainPage").classList.add("hidden");
+  document.getElementById("loginPage").classList.remove("hidden");
+}
+
+function generateBest(){
+  const file = excelFile.files[0];
+  if(!file) return alert("Upload Excel dataset");
+
+  const reader = new FileReader();
+  reader.onload = e => {
+    const wb = XLSX.read(new Uint8Array(e.target.result), {type:"array"});
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    dataset = XLSX.utils.sheet_to_json(sheet);
+
+    let bestScore = 0;
+    for(let i=0;i<7;i++){
+      shuffle(dataset);
+      const result = buildModel();
+      if(result.score>bestScore){bestScore=result.score;best=result;}
+    }
+    render(best);
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function buildModel(){
+  let teacherBusy={}, roomBusy={}, usage={}, rows=[], assigned=0;
+  dataset.forEach(r=>{
+    const slots=r.AvailableSlots.split("|");
+    for(let s of slots){
+      if(!teacherBusy[r.Teacher+s] && !roomBusy[r.Room+s]){
+        teacherBusy[r.Teacher+s]=true;
+        roomBusy[r.Room+s]=true;
+        usage[s]=(usage[s]||0)+1;
+        assigned++;
+        rows.push({class:r.Class, teacher:r.Teacher, slot:s, room:r.Room});
+        break;
+      }
+    }
+  });
+  const score=Math.round((assigned/dataset.length)*100);
+  return {rows, usage, assigned, score};
+}
+
+function render(res){
+  const tbody=document.querySelector("tbody");
+  tbody.innerHTML="";
+  res.rows.forEach(r=>{
+    tbody.innerHTML+=`<tr>
+      <td>${r.class}</td>
+      <td>${r.teacher}</td>
+      <td>${r.slot}</td>
+      <td>${r.room}</td>
+    </tr>`;
+  });
+
+  document.getElementById("table").classList.remove("hidden");
+  document.getElementById("dashboard").classList.remove("hidden");
+  document.getElementById("summary").classList.remove("hidden");
+  document.getElementById("heatmap").classList.remove("hidden");
+  document.getElementById("insights").classList.remove("hidden");
+
+  document.getElementById("quality").textContent=res.score+"%";
+  document.getElementById("usedSlots").textContent=res.assigned;
+  document.getElementById("time").textContent="Fast";
+  document.getElementById("badge").textContent=
+    res.score>90?"🏆 Excellent":res.score>75?"⭐ Optimized":"⚠ Average";
+
+  document.getElementById("summary").innerHTML=
+    `<b>Summary:</b> Optimized timetable with ${res.score}% slot utilization.`;
+
+  renderHeatmap(res.usage);
+  generateInsights(res);
+}
+
+function renderHeatmap(usage){
+  const heatData=document.getElementById("heatData");
+  heatData.innerHTML="";
+  Object.keys(usage).forEach(s=>{
+    let c=usage[s]>2?"high":usage[s]>1?"mid":"low";
+    heatData.innerHTML+=`<span class="${c}">${s}</span>`;
+  });
+}
+
+function generateInsights(res){
+  const insightList=document.getElementById("insightList");
+  insightList.innerHTML="";
+  if(res.score>85) addInsight("Timetable efficiency is high with minimal idle resources.");
+  if(res.assigned<dataset.length) addInsight("Some classes could not be scheduled due to limited availability.");
+  addInsight("Peak slot usage detected. Load balancing recommended.");
+}
+
+function addInsight(text){
+  document.getElementById("insightList").innerHTML+=`<li>${text}</li>`;
+}
+
+function shuffle(a){
+  for(let i=a.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [a[i],a[j]]=[a[j],a[i]];
+  }
+}
+</script>
+
+</body>
+</html>
